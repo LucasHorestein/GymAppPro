@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Generador de Licencias</title>
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: #0d0a07; color: #f0e6d3; min-height: 100vh;
+        display: flex; flex-direction: column; align-items: center;
+        padding: 40px 20px;
+    }
+    h1 { font-size: 1.2rem; font-weight: 900; letter-spacing: 2px; color: #e8722a; margin-bottom: 8px; text-transform: uppercase; }
+    .subtitle { font-size: 0.8rem; color: #7a6a5a; margin-bottom: 40px; }
+    .card {
+        background: #1a1410; border: 1px solid #2a2018;
+        border-radius: 18px; padding: 28px 24px; width: 100%; max-width: 420px;
+        margin-bottom: 20px;
+    }
+    label {
+        display: block; font-size: 0.65rem; font-weight: 800; letter-spacing: 1.5px;
+        text-transform: uppercase; color: #7a6a5a; margin-bottom: 6px;
+    }
+    input, select {
+        width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 10px; color: #f0e6d3; padding: 12px 14px; font-size: 0.9rem;
+        outline: none; font-family: inherit; margin-bottom: 16px;
+    }
+    input:focus, select:focus { border-color: #e8722a; }
+    select option { background: #1a1410; }
+    .btn {
+        width: 100%; padding: 15px; border-radius: 12px; background: #e8722a;
+        color: #fff; font-size: 0.95rem; font-weight: 900; letter-spacing: 1px;
+        text-transform: uppercase; border: none; cursor: pointer; font-family: inherit;
+    }
+    .btn:active { opacity: 0.85; }
+    .result { display: none; margin-top: 24px; }
+    .result-label {
+        font-size: 0.65rem; font-weight: 800; letter-spacing: 1.5px;
+        text-transform: uppercase; color: #7a6a5a; margin-bottom: 10px;
+    }
+    .code-display {
+        background: rgba(232,114,42,0.08); border: 1px solid rgba(232,114,42,0.3);
+        border-radius: 12px; padding: 18px; text-align: center;
+        font-size: 1.6rem; font-weight: 900; letter-spacing: 6px;
+        color: #e8722a; font-family: 'Courier New', monospace;
+        margin-bottom: 12px; word-break: break-all;
+    }
+    .copy-btn {
+        width: 100%; padding: 12px; border-radius: 10px;
+        background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+        color: #f0e6d3; font-size: 0.85rem; cursor: pointer; font-family: inherit;
+    }
+    .copy-btn:active { background: rgba(255,255,255,0.14); }
+    .expiry-info {
+        text-align: center; font-size: 0.78rem; color: #7a6a5a; margin-top: 10px;
+    }
+    .history-title {
+        font-size: 0.65rem; font-weight: 800; letter-spacing: 1.5px;
+        text-transform: uppercase; color: #7a6a5a; margin-bottom: 12px;
+    }
+    .history-item {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
+        font-size: 0.82rem;
+    }
+    .history-item:last-child { border-bottom: none; }
+    .history-name { color: #f0e6d3; }
+    .history-code { font-family: 'Courier New', monospace; color: #e8722a; font-size: 0.75rem; letter-spacing: 2px; }
+    .history-date { font-size: 0.68rem; color: #7a6a5a; }
+    .empty-history { text-align: center; color: #7a6a5a; font-size: 0.82rem; padding: 20px 0; }
+</style>
+</head>
+<body>
+
+<h1>Generador de Licencias</h1>
+<p class="subtitle">Herramienta exclusiva del gimnasio</p>
+
+<div class="card">
+    <label for="client-name">Nombre del cliente</label>
+    <input type="text" id="client-name" placeholder="Ej: Juan Pérez" autocomplete="off">
+
+    <label for="duration">Duración</label>
+    <select id="duration">
+        <option value="30">30 días</option>
+        <option value="60">60 días</option>
+        <option value="90">90 días</option>
+    </select>
+
+    <button class="btn" onclick="generate()">Generar código</button>
+
+    <div class="result" id="result">
+        <div class="result-label">Código de activación</div>
+        <div class="code-display" id="code-display"></div>
+        <button class="copy-btn" onclick="copyCode()">Copiar código</button>
+        <div class="expiry-info" id="expiry-info"></div>
+    </div>
+</div>
+
+<div class="card" id="history-card">
+    <div class="history-title">Historial de códigos generados</div>
+    <div id="history-list"></div>
+</div>
+
+<script>
+    // ─── CLAVE SECRETA ───────────────────────────────────────────────────────────
+    // Esta clave debe ser la misma en generator.html y en index.html
+    // Cambiala por una clave única para cada gimnasio
+    const SECRET = 'GYMAPP_SECRET_CHANGE_ME_2026';
+    // ────────────────────────────────────────────────────────────────────────────
+
+    const EPOCH = new Date('2024-01-01').getTime();
+    const MS_PER_DAY = 86400000;
+
+    function daysSinceEpoch(date) {
+        return Math.floor((date.getTime() - EPOCH) / MS_PER_DAY);
+    }
+
+    async function hmacHex(message) {
+        const key = await crypto.subtle.importKey(
+            'raw', new TextEncoder().encode(SECRET),
+            { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+        );
+        const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+        return Array.from(new Uint8Array(sig).slice(0, 4))
+            .map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    async function generateCode(expiryDate) {
+        const days = daysSinceEpoch(expiryDate);
+        const expPart = days.toString(36).toUpperCase().padStart(4, '0');
+        const sig = await hmacHex(expPart);
+        return `${expPart}-${sig.slice(0,4)}-${sig.slice(4,8)}`;
+    }
+
+    let lastCode = '';
+
+    async function generate() {
+        const name = document.getElementById('client-name').value.trim() || 'Cliente';
+        const days = parseInt(document.getElementById('duration').value);
+        const expiry = new Date(Date.now() + days * MS_PER_DAY);
+        const code = await generateCode(expiry);
+        lastCode = code;
+
+        document.getElementById('code-display').textContent = code;
+        document.getElementById('expiry-info').textContent =
+            `Válido hasta: ${expiry.toLocaleDateString('es-AR', { day:'2-digit', month:'long', year:'numeric' })}`;
+        document.getElementById('result').style.display = 'block';
+
+        // Save to history
+        const history = JSON.parse(localStorage.getItem('license_history') || '[]');
+        history.unshift({ name, code, expiry: expiry.toLocaleDateString('es-AR'), ts: Date.now() });
+        if (history.length > 50) history.pop();
+        localStorage.setItem('license_history', JSON.stringify(history));
+        renderHistory();
+    }
+
+    function copyCode() {
+        navigator.clipboard.writeText(lastCode).then(() => {
+            const btn = document.querySelector('.copy-btn');
+            btn.textContent = '✓ Copiado';
+            setTimeout(() => btn.textContent = 'Copiar código', 2000);
+        });
+    }
+
+    function renderHistory() {
+        const history = JSON.parse(localStorage.getItem('license_history') || '[]');
+        const list = document.getElementById('history-list');
+        if (!history.length) {
+            list.innerHTML = '<div class="empty-history">Aún no generaste ningún código</div>';
+            return;
+        }
+        list.innerHTML = history.map(h => `
+            <div class="history-item">
+                <div>
+                    <div class="history-name">${h.name}</div>
+                    <div class="history-date">Vence: ${h.expiry}</div>
+                </div>
+                <div class="history-code">${h.code}</div>
+            </div>
+        `).join('');
+    }
+
+    renderHistory();
+</script>
+</body>
+</html>
